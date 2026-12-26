@@ -1,3 +1,5 @@
+from wcwidth import wcswidth
+
 from table2ascii import Alignment, Merge, PresetStyle, table2ascii as t2a
 
 
@@ -114,6 +116,36 @@ def test_merge_line_wrap():
         "╚═════════════╧═════════════════════════════════╝"
     )
     assert text == expected
+
+
+def test_merge_line_wrap_wide_characters():
+    # a merged cell containing double-width characters must be wrapped by
+    # display width, not by number of characters
+    text = t2a(
+        header=["A", "B", "C"],
+        body=[
+            ["x", "y", "z"],
+            ["Name", "日本語日本語日本語日本語", Merge.LEFT],
+        ],
+        alignments=[Alignment.LEFT] * 3,
+        style=PresetStyle.ascii_box,
+    )
+    expected = (
+        "+------+---+---+\n"
+        "| A    | B | C |\n"
+        "+------+---+---+\n"
+        "| x    | y | z |\n"
+        "+------+---+---+\n"
+        "| Name | 日本  |\n"
+        "|      | 語日  |\n"
+        "|      | 本語  |\n"
+        "|      | 日本  |\n"
+        "|      | 語日  |\n"
+        "|      | 本語  |\n"
+        "+------+-------+"
+    )
+    assert text == expected
+    assert len({wcswidth(line) for line in text.split("\n")}) == 1
 
 
 def test_merge_compact():

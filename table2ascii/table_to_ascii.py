@@ -4,7 +4,7 @@ import textwrap
 from math import ceil, floor
 from collections.abc import Sequence
 
-from wcwidth import width
+from wcwidth import width, wrap as wcwidth_wrap
 
 from .alignment import Alignment
 from .annotations import SupportsStr
@@ -310,7 +310,11 @@ class TableToAscii:
             # if the text is too wide, wrap it
             inner_cell_width = merged_width - self.__cell_padding * 2
             if self.__widest_line(cell) > inner_cell_width:
-                cell = textwrap.fill(cell, inner_cell_width)
+                if self.__use_wcwidth:
+                    # wrap by display width so that wide characters are accounted for
+                    cell = "\n".join(wcwidth_wrap(cell, inner_cell_width))
+                else:
+                    cell = textwrap.fill(cell, inner_cell_width)
             # add the wrapped cell to the row
             wrapped_row.append(cell)
         return wrapped_row
