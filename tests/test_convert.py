@@ -345,7 +345,6 @@ def test_multiline_cells_with_wrappable_lines():
     assert text == expected
 
 
-
 class _Tabbed:
     """A cell whose string form contains a tab"""
 
