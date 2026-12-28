@@ -343,3 +343,54 @@ def test_multiline_cells_with_wrappable_lines():
         "╚════════════════╝"
     )
     assert text == expected
+
+
+
+class _Tabbed:
+    """A cell whose string form contains a tab"""
+
+    def __str__(self):
+        return "a\tb"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        (
+            {"header": ["A", "B"], "body": [["a\tb", "2"]]},
+            "╔═══════════════╗\n"
+            "║     A       B ║\n"
+            "╟───────────────╢\n"
+            "║ a       b   2 ║\n"
+            "╚═══════════════╝",
+        ),
+        (
+            {"header": ["A\tB", "C"], "body": [["1", "2"]]},
+            "╔═══════════════╗\n"
+            "║ A       B   C ║\n"
+            "╟───────────────╢\n"
+            "║     1       2 ║\n"
+            "╚═══════════════╝",
+        ),
+        (
+            {"header": ["A", "B"], "body": [["1", "2"]], "footer": ["x\ty", "3"]},
+            "╔═══════════════╗\n"
+            "║     A       B ║\n"
+            "╟───────────────╢\n"
+            "║     1       2 ║\n"
+            "╟───────────────╢\n"
+            "║ x       y   3 ║\n"
+            "╚═══════════════╝",
+        ),
+        (
+            {"header": ["A", "B"], "body": [[_Tabbed(), "2"]]},
+            "╔═══════════════╗\n"
+            "║     A       B ║\n"
+            "╟───────────────╢\n"
+            "║ a       b   2 ║\n"
+            "╚═══════════════╝",
+        ),
+    ],
+)
+def test_tab_in_cell_is_expanded(kwargs, expected):
+    assert t2a(**kwargs) == expected
