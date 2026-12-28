@@ -124,6 +124,8 @@ class TableToAscii:
         self.__has_vertical_merges = any(row.up for row in rows)
         if options.column_widths and len(options.column_widths) != self.__columns:
             raise ColumnWidthsCountMismatchError(options.column_widths, self.__columns)
+        for row in rows:
+            self.__expand_tabs(row)
         if self.__has_vertical_merges:
             self.__prepare_spans(rows, options.column_widths)
 
@@ -214,6 +216,24 @@ class TableToAscii:
                 if col not in pending:
                     pending[col] = iter(str(row[col]).splitlines(keepends=True))
                 row[col] = "".join(islice(pending[col], height))
+
+    def __expand_tabs(self, row: _Row) -> None:
+        """Expand tabs at eight-column stops relative to each line of a cell."""
+        for index, cell in enumerate(row):
+            if isinstance(cell, Merge):
+                continue
+            text = str(cell)
+            if "\t" not in text:
+                continue
+            expanded: list[str] = []
+            for line in text.splitlines(keepends=True):
+                parts = line.split("\t")
+                for part in parts[:-1]:
+                    expanded.append(part)
+                    # Each preceding tab already ended on a tab stop.
+                    expanded.append(" " * (8 - self.__str_width(part) % 8))
+                expanded.append(parts[-1])
+            row[index] = "".join(expanded)
 
     def __count_columns(self) -> int:
         """Get the number of columns in the table based on the provided header, footer, and body lists.
