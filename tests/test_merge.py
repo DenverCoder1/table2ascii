@@ -356,3 +356,55 @@ def test_merge_up_wraps_in_a_single_column():
     ]
     with pytest.raises(ColumnWidthTooSmallError):
         t2a(body=body + [["other", "z"]], column_widths=[5, 3])
+
+
+@pytest.mark.parametrize("use_wcwidth", [True, False])
+def test_merge_up_decimal_alignment_after_wrapping(use_wcwidth):
+    text = t2a(
+        body=[[123456, "x"], [Merge.UP, "y"], [7, "z"]],
+        column_widths=[5, 3],
+        number_alignments=Alignment.DECIMAL,
+        use_wcwidth=use_wcwidth,
+    )
+    assert text.splitlines() == [
+        "╔═════════╗",
+        "║ 123   x ║",
+        "║ 456   y ║",
+        "║   7   z ║",
+        "╚═════════╝",
+    ]
+
+
+@pytest.mark.parametrize("use_wcwidth", [True, False])
+def test_merge_up_decimal_rectangle(use_wcwidth):
+    text = t2a(
+        body=[[12345, Merge.LEFT, "x"], [Merge.UP, Merge.UP, "y"]],
+        column_widths=[2, 2, 3],
+        number_alignments=Alignment.DECIMAL,
+        use_wcwidth=use_wcwidth,
+        style=PresetStyle.thin_box,
+    )
+    assert text.splitlines() == [
+        "┌─────┬───┐",
+        "│ 123 │ x │",
+        "│     ├───┤",
+        "│  45 │ y │",
+        "└─────┴───┘",
+    ]
+
+
+@pytest.mark.parametrize("widths", [[2, None, 3], [None, 2, 3]])
+def test_merge_up_decimal_rectangle_with_auto_width(widths):
+    text = t2a(
+        body=[[123.56, Merge.LEFT, "x"], [Merge.UP, Merge.UP, "y"]],
+        column_widths=widths,
+        number_alignments=Alignment.DECIMAL,
+        style=PresetStyle.thin_box,
+    )
+    assert text.splitlines() == [
+        "┌────────┬───┐",
+        "│ 123.56 │ x │",
+        "│        ├───┤",
+        "│        │ y │",
+        "└────────┴───┘",
+    ]
