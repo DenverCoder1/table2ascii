@@ -1,6 +1,14 @@
+import pytest
 from wcwidth import wcswidth
 
-from table2ascii import Alignment, Merge, PresetStyle, table2ascii as t2a
+from table2ascii import (
+    Alignment,
+    ColumnWidthTooSmallError,
+    Merge,
+    PresetStyle,
+    TableOptionError,
+    table2ascii as t2a,
+)
 
 
 def test_merge_all_edges():
@@ -205,3 +213,146 @@ def test_row_beginning_with_merge():
         "╚═══════╧═══╧═══╝"
     )
     assert text == expected
+
+
+def test_merge_up_issue_104():
+    text = t2a(
+        header=["ID", "Config", Merge.LEFT, Merge.LEFT, Merge.LEFT, "Oth"],
+        body=[[Merge.UP, "A", "B", "C", "D", Merge.UP], ["0x0", 2, 0, 0, 4, 3]],
+        style=PresetStyle.thin_box,
+    )
+    assert text == (
+        "┌─────┬───────────────┬─────┐\n"
+        "│ ID  │    Config     │ Oth │\n"
+        "│     ├───┬───┬───┬───┤     │\n"
+        "│     │ A │ B │ C │ D │     │\n"
+        "├─────┼───┼───┼───┼───┼─────┤\n"
+        "│ 0x0 │ 2 │ 0 │ 0 │ 4 │  3  │\n"
+        "└─────┴───┴───┴───┴───┴─────┘"
+    )
+
+
+def test_merge_left_and_up_square():
+    text = t2a(
+        header=["0", "1", "A", "B", "C", "D"],
+        body=[
+            ["A", Merge.UP, "C", Merge.UP, Merge.UP, Merge.UP],
+            ["D", Merge.LEFT, "E", Merge.LEFT, "F", "G"],
+            ["F", "G", Merge.UP, Merge.UP, "J", "K"],
+            ["J", Merge.UP, "L", "M", Merge.UP, Merge.UP],
+        ],
+        column_widths=[5] * 6,
+        footer=["Footer", Merge.LEFT, Merge.UP, "N", "O", Merge.UP],
+        first_col_heading=True,
+        last_col_heading=True,
+        style=PresetStyle.double_thin_box,
+    )
+    expected = (
+        "╔═════╦═════╤═════╤═════╤═════╦═════╗\n"
+        "║  0  ║  1  │  A  │  B  │  C  ║  D  ║\n"
+        "╠═════╣     ╞═════╡     │     ║     ║\n"
+        "║  A  ║     │  C  │     │     ║     ║\n"
+        "╟─────╨─────┼─────┴─────┼─────╫─────╢\n"
+        "║     D     │     E     │  F  ║  G  ║\n"
+        "╟─────╥─────┤           ├─────╫─────╢\n"
+        "║  F  ║  G  │           │  J  ║  K  ║\n"
+        "╟─────╢     ├─────┬─────┤     ║     ║\n"
+        "║  J  ║     │  L  │  M  │     ║     ║\n"
+        "╠═════╩═════╡     ╞═════╪═════╣     ║\n"
+        "║  Footer   │     │  N  │  O  ║     ║\n"
+        "╚═══════════╧═════╧═════╧═════╩═════╝"
+    )
+    assert text == expected
+
+
+def test_merge_up_header_footer_without_body():
+    text = t2a(
+        header=["ID", "AB", Merge.LEFT],
+        footer=[Merge.UP, "A", "B"],
+        style=PresetStyle.thin_box,
+    )
+    assert text.splitlines() == [
+        "┌────┬───────┐",
+        "│ ID │  AB   │",
+        "│    ├───┬───┤",
+        "│    │ A │ B │",
+        "└────┴───┴───┘",
+    ]
+
+
+@pytest.mark.parametrize("use_wcwidth", [True, False])
+def test_merge_up_respects_explicit_lines(use_wcwidth):
+    text = t2a(
+        body=[
+            ["one two\nx\n\nend", Merge.LEFT, "a\nb"],
+            [Merge.UP, Merge.UP, "c"],
+            [Merge.UP, Merge.UP, "d"],
+        ],
+        column_widths=[3, 3, 3],
+        use_wcwidth=use_wcwidth,
+        style=PresetStyle.thin_box,
+    )
+    assert text == (
+        "┌───────┬───┐\n"
+        "│  one  │ a │\n"
+        "│  two  │ b │\n"
+        "│       ├───┤\n"
+        "│   x   │ c │\n"
+        "│       ├───┤\n"
+        "│       │ d │\n"
+        "│  end  │   │\n"
+        "└───────┴───┘"
+    )
+
+
+def test_merge_up_wide_text():
+    text = t2a(
+        body=[["中文", Merge.LEFT, "x"], [Merge.UP, Merge.UP, "y"]],
+        cell_padding=0,
+        style=PresetStyle.thin_box,
+    )
+    assert len({wcswidth(line) for line in text.splitlines()}) == 1
+    assert "│中│x│" in text
+    assert "│文│y│" in text
+
+
+@pytest.mark.parametrize(
+    "body",
+    [[[Merge.UP]], [["A", "B"], [Merge.UP, Merge.LEFT]], [["A", Merge.LEFT], [Merge.UP, "B"]]],
+)
+def test_invalid_merge_up(body):
+    with pytest.raises(TableOptionError):
+        t2a(body=body)
+
+
+def test_merge_up_compact():
+    text = t2a(body=[["A", "B"], [Merge.UP, "C"]], style=PresetStyle.thin_compact)
+    assert text.splitlines() == ["┌───────┐", "│ A   B │", "│     C │", "└───────┘"]
+
+
+def test_merge_up_fixed_width_too_small():
+    with pytest.raises(ColumnWidthTooSmallError):
+        t2a(body=[["中文", Merge.LEFT], [Merge.UP, Merge.UP]], column_widths=[0, 0], cell_padding=0)
+
+
+def test_merge_up_at_heading_boundary():
+    text = t2a(
+        body=[["A", Merge.LEFT, "X"], ["B", Merge.LEFT, Merge.UP]],
+        first_col_heading=True,
+        style=PresetStyle.thin_box,
+    )
+    assert text.splitlines()[2] == "├─────┤   │"
+
+
+def test_merge_up_wraps_in_a_single_column():
+    body = [["one two", "x"], [Merge.UP, "y"]]
+    text = t2a(body=body, column_widths=[5, 3], style=PresetStyle.thin_box)
+    assert text.splitlines() == [
+        "┌─────┬───┐",
+        "│ one │ x │",
+        "│     ├───┤",
+        "│ two │ y │",
+        "└─────┴───┘",
+    ]
+    with pytest.raises(ColumnWidthTooSmallError):
+        t2a(body=body + [["other", "z"]], column_widths=[5, 3])
