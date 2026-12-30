@@ -393,3 +393,24 @@ class _Tabbed:
 )
 def test_tab_in_cell_is_expanded(kwargs, expected):
     assert t2a(**kwargs) == expected
+
+
+def test_column_counts_checked_before_tab_expansion():
+    class InvalidCell:
+        def __str__(self):
+            raise AssertionError("Cell converted before validation")
+
+    with pytest.raises(BodyColumnCountMismatchError):
+        t2a(body=[["a", "b"], [InvalidCell()]])
+    with pytest.raises(FooterColumnCountMismatchError):
+        t2a(header=["a", "b"], footer=[InvalidCell()])
+
+
+def test_tab_stops_use_column_width_mode():
+    assert t2a(body=[["界\tX"]], column_widths=[11]) == t2a(body=[["界      X"]])
+    assert t2a(body=[["界\tX"]], use_wcwidth=False) == t2a(body=[["界       X"]], use_wcwidth=False)
+
+
+@pytest.mark.parametrize("separator", ["\r\n", "\v", "\x85", "\u2028"])
+def test_tab_stops_restart_on_each_line(separator):
+    assert t2a(body=[[f"abc{separator}a\tb\tc"]]) == t2a(body=[["abc\na       b       c"]])
