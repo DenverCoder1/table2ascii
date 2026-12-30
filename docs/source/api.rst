@@ -63,6 +63,12 @@ Exceptions
 
 .. autoexception:: InvalidMergeError
 
+.. autoexception:: MergeUpWithoutRowAboveError
+
+.. autoexception:: MergeUpPartialCellError
+
+.. autoexception:: MergeUpExceedsCellError
+
 .. autoexception:: TableStyleTooLongError
 
 Warnings

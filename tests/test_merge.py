@@ -1,3 +1,4 @@
+import pickle
 from dataclasses import replace
 
 import pytest
@@ -8,6 +9,9 @@ from table2ascii import (
     ColumnWidthTooSmallError,
     InvalidMergeError,
     Merge,
+    MergeUpExceedsCellError,
+    MergeUpPartialCellError,
+    MergeUpWithoutRowAboveError,
     PresetStyle,
     table2ascii as t2a,
 )
@@ -537,6 +541,42 @@ def test_invalid_merge_without_location():
     assert error.row_index is None
     assert error.column_index is None
     assert str(error) == "Invalid merge: some reason."
+
+
+@pytest.mark.parametrize(
+    ("body", "error_type", "reason", "row", "column"),
+    [
+        ([[Merge.UP]], MergeUpWithoutRowAboveError, "Merge.UP requires a row above", 0, 0),
+        (
+            [["A", Merge.LEFT], [Merge.UP, "B"]],
+            MergeUpPartialCellError,
+            "Merge.UP must cover the entire merged cell",
+            1,
+            0,
+        ),
+        (
+            [["A", "B"], [Merge.UP, Merge.LEFT]],
+            MergeUpExceedsCellError,
+            "Merge.UP cannot extend beyond the cell above",
+            1,
+            1,
+        ),
+    ],
+)
+def test_invalid_merge_specific_error(body, error_type, reason, row, column):
+    with pytest.raises(InvalidMergeError) as exc_info:
+        t2a(body=body)
+
+    error = exc_info.value
+    assert type(error) is error_type
+    assert error_type.__bases__ == (InvalidMergeError,)
+    assert error.reason == reason
+    assert (error.row_index, error.column_index) == (row, column)
+    assert str(error) == f"Invalid merge: {reason} at row {row}, column {column}."
+    restored = pickle.loads(pickle.dumps(error))
+    assert type(restored) is error_type
+    assert (restored.reason, restored.row_index, restored.column_index) == (reason, row, column)
+    assert str(restored) == str(error)
 
 
 def test_merge_up_compact():

@@ -19,7 +19,9 @@ from .exceptions import (
     InvalidAlignmentError,
     InvalidCellPaddingError,
     InvalidColumnWidthError,
-    InvalidMergeError,
+    MergeUpExceedsCellError,
+    MergeUpPartialCellError,
+    MergeUpWithoutRowAboveError,
     NoHeaderBodyOrFooterError,
 )
 from .merge import Merge
@@ -135,7 +137,7 @@ class TableToAscii:
     def __prepare_spans(self, rows: list[_Row], widths: Sequence[int | None] | None) -> None:
         """Validate rectangles and carry their horizontal joins into subsequent rows."""
         if rows[0].up:
-            raise InvalidMergeError("Merge.UP requires a row above", 0, min(rows[0].up))
+            raise MergeUpWithoutRowAboveError(0, min(rows[0].up))
         for row_index, (row, below) in enumerate(zip(rows, rows[1:]), start=1):
             if not below.up:
                 continue
@@ -145,13 +147,9 @@ class TableToAscii:
                 if not joined:
                     continue
                 if len(joined) != end - start:
-                    raise InvalidMergeError(
-                        "Merge.UP must cover the entire merged cell", row_index, min(joined)
-                    )
+                    raise MergeUpPartialCellError(row_index, min(joined))
                 if end < self.__columns and below[end] is Merge.LEFT:
-                    raise InvalidMergeError(
-                        "Merge.UP cannot extend beyond the cell above", row_index, end
-                    )
+                    raise MergeUpExceedsCellError(row_index, end)
                 for col in range(start + 1, end):
                     below[col] = Merge.LEFT
 

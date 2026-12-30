@@ -228,8 +228,9 @@ class InvalidAlignmentError(TableOptionError):
 
 
 class InvalidMergeError(TableOptionError):
-    """Exception raised when a vertical merge does not form a rectangle
-    with the cell above.
+    """Base exception class for invalid placement of merges in the table.
+
+    See :class:`MergeUpWithoutRowAboveError`, :class:`MergeUpPartialCellError`, and :class:`MergeUpExceedsCellError` for specific cases of invalid merges.
 
     This class is a subclass of :class:`TableOptionError`.
 
@@ -257,6 +258,57 @@ class InvalidMergeError(TableOptionError):
             location.append(f"column {self.column_index}")
         suffix = f" at {', '.join(location)}" if location else ""
         return f"Invalid merge: {self.reason}{suffix}."
+
+
+class MergeUpWithoutRowAboveError(InvalidMergeError):
+    """Exception raised when :attr:`~table2ascii.Merge.UP` is used in the first table row.
+
+    This class is a subclass of :class:`InvalidMergeError`.
+
+    Attributes:
+        row_index (:class:`int`): The zero-based row index in the table
+        column_index (:class:`int`): The zero-based column index in the row
+    """
+
+    def __init__(self, row_index: int, column_index: int):
+        super().__init__("Merge.UP requires a row above", row_index, column_index)
+
+    def __reduce__(self):
+        return type(self), (self.row_index, self.column_index), self.__dict__
+
+
+class MergeUpPartialCellError(InvalidMergeError):
+    """Exception raised when a vertical merge covers only part of the cell above.
+
+    This class is a subclass of :class:`InvalidMergeError`.
+
+    Attributes:
+        row_index (:class:`int`): The zero-based row index in the table
+        column_index (:class:`int`): The zero-based column index in the row
+    """
+
+    def __init__(self, row_index: int, column_index: int):
+        super().__init__("Merge.UP must cover the entire merged cell", row_index, column_index)
+
+    def __reduce__(self):
+        return type(self), (self.row_index, self.column_index), self.__dict__
+
+
+class MergeUpExceedsCellError(InvalidMergeError):
+    """Exception raised when a vertical merge extends beyond the cell above.
+
+    This class is a subclass of :class:`InvalidMergeError`.
+
+    Attributes:
+        row_index (:class:`int`): The zero-based row index in the table
+        column_index (:class:`int`): The zero-based column index in the row
+    """
+
+    def __init__(self, row_index: int, column_index: int):
+        super().__init__("Merge.UP cannot extend beyond the cell above", row_index, column_index)
+
+    def __reduce__(self):
+        return type(self), (self.row_index, self.column_index), self.__dict__
 
 
 class TableStyleTooLongError(Table2AsciiError, ValueError):
