@@ -80,14 +80,6 @@ html_static_path = ["_static"]
 epub_show_urls = "footnote"
 
 
-def uncached(directory, files):
-    """Append last modified date to filenames in order to prevent caching old versions"""
-    return [
-        f'{directory}/{filename}?v={os.path.getmtime(os.path.join("_static", directory, filename))}'
-        for filename in files
-    ]
+html_css_files = ["css/custom.css"]
 
-
-html_css_files = uncached("css", ["custom.css"])
-
-html_js_files = uncached("js", ["darkreader.min.js", "toggleDarkMode.js"])
+html_js_files = ["js/darkreader.min.js", "js/toggleDarkMode.js"]
