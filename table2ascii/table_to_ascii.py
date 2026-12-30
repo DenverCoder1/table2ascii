@@ -35,7 +35,7 @@ _RIGHT_TEES = str.maketrans("┼╋╬╪╫┿", "┤┫╣╡╢┥")
 class _Row(List[SupportsStr]):
     """Keep vertical joins separate from wrapped content and horizontal joins."""
 
-    __slots__ = ("up", "down")
+    __slots__ = ("up", "down", "separator")
 
     def __init__(self, values: Sequence[SupportsStr]):
         super().__init__(values)
@@ -46,6 +46,7 @@ class _Row(List[SupportsStr]):
                 up.add(i)
         self.up = up or None
         self.down: set[int] | None = None
+        self.separator: _Row | None = None
 
     def is_vertical(self, col: int) -> bool:
         """Return whether this cell extends into the preceding or following row."""
@@ -188,9 +189,15 @@ class TableToAscii:
     def __merge_rows(self, rows: list[_Row]) -> None:
         """Continue rectangular spans and distribute their text from top to bottom."""
         pending: dict[int, Iterator[str]] = {}
-        for row in rows:
-            down = row.down
+        for index, row in enumerate(rows):
             row[:] = self.__wrap_long_lines_in_merged_cells(row, self.__style.col_sep)
+            # Render without the spanning cells first. Only consume a line if
+            # the neighboring cells actually draw a separator.
+            if row.up and self.__separator_to_ascii(rows[index - 1], row):
+                row.separator = _Row(row)
+                for col, lines in pending.items():
+                    row.separator[col] = next(lines, "")
+            down = row.down
             # A span ending here uses all remaining lines and can increase this row's height.
             for col in pending.keys() - (down or ()):
                 row[col] = "".join(pending.pop(col))
@@ -416,7 +423,7 @@ class TableToAscii:
         """
         wrapped_row: list[SupportsStr] = []
         for col_index, cell in enumerate(row):
-            if cell is Merge.LEFT:
+            if isinstance(cell, Merge):
                 wrapped_row.append(cell)
                 continue
             merged_width = self.__column_widths[col_index]
@@ -501,12 +508,15 @@ class TableToAscii:
             The line in the ascii table
         """
         if next_content_row and next_content_row.up:
-            # Don't introduce a blank line in compact styles or fully joined rows.
+            if len(next_content_row.up) == self.__columns:
+                return ""
+            # Skip compact separators without visiting each column.
             border = str(filler) + left_edge + right_edge + heading_col_sep + column_separator
-            if len(next_content_row.up) == self.__columns or not border.strip():
+            tees = (top_tee, bottom_tee, heading_col_top_tee, heading_col_bottom_tee)
+            if not border.strip() and not any(tee and tee.strip() for tee in tees):
                 return ""
             if 0 in next_content_row.up:
-                left_edge = self.__style.left_and_right_edge
+                left_edge = self.__style.left_and_right_edge if next_content_row.separator else ""
         output = left_edge
         # add columns
         for col_index in range(self.__columns):
@@ -606,12 +616,17 @@ class TableToAscii:
             up = col_index in next_content_row.up
             next_up = col_index + 1 in next_content_row.up
             if up:
-                output = " " * self.__column_widths[col_index]
+                if next_content_row.separator is None:
+                    # Check for a visible border without counting the span's own edges.
+                    return "" if next_up or col_index == self.__columns - 1 else sep
+                output = self.__get_padded_cell_line_content(
+                    0, col_index, self.__style.col_sep, next_content_row.separator
+                )
             if up and col_index == self.__columns - 1:
                 sep = self.__style.left_and_right_edge
             elif up and next_up:
                 if next_row_next_value is Merge.LEFT:
-                    sep = " " * len(self.__style.col_sep)
+                    sep = ""
                 elif heading_column:
                     sep = self.__style.heading_col_sep
                 else:
@@ -720,13 +735,31 @@ class TableToAscii:
             heading_col_sep=self.__style.heading_col_heading_row_cross,
             column_separator=self.__style.heading_row_cross,
             right_edge=self.__style.heading_row_right_tee,
-            filler=self.__style.heading_row_sep,
+            filler=self.__style.heading_row_sep or " ",
             previous_content_row=previous_content_row,
             next_content_row=next_content_row,
             top_tee=self.__style.heading_row_top_tee,
             bottom_tee=self.__style.heading_row_bottom_tee,
             heading_col_top_tee=self.__style.heading_col_heading_row_top_tee,
             heading_col_bottom_tee=self.__style.heading_col_heading_row_bottom_tee,
+        )
+
+    def __separator_to_ascii(self, above: _Row, below: _Row) -> str:
+        """Render the separator between two content rows."""
+        if above is self.__header or below is self.__footer:
+            return self.__heading_sep_to_ascii(above, below)
+        return self.__row_to_ascii(
+            left_edge=self.__style.row_left_tee,
+            heading_col_sep=self.__style.heading_col_row_cross,
+            column_separator=self.__style.col_row_cross,
+            right_edge=self.__style.row_right_tee,
+            filler=self.__style.row_sep or " ",
+            previous_content_row=above,
+            next_content_row=below,
+            top_tee=self.__style.col_row_top_tee,
+            bottom_tee=self.__style.col_row_bottom_tee,
+            heading_col_top_tee=self.__style.heading_col_body_row_top_tee,
+            heading_col_bottom_tee=self.__style.heading_col_body_row_bottom_tee,
         )
 
     def __body_to_ascii(self, body: Sequence[_Row]) -> str:
@@ -739,19 +772,7 @@ class TableToAscii:
         output = self.__content_row_to_ascii(body[0]) if len(body) else ""
         for row_index, row in enumerate(body[1:], 1):
             # separator between rows
-            output += self.__row_to_ascii(
-                left_edge=self.__style.row_left_tee,
-                heading_col_sep=self.__style.heading_col_row_cross,
-                column_separator=self.__style.col_row_cross,
-                right_edge=self.__style.row_right_tee,
-                filler=self.__style.row_sep,
-                previous_content_row=body[row_index - 1],
-                next_content_row=row,
-                top_tee=self.__style.col_row_top_tee,
-                bottom_tee=self.__style.col_row_bottom_tee,
-                heading_col_top_tee=self.__style.heading_col_body_row_top_tee,
-                heading_col_bottom_tee=self.__style.heading_col_body_row_bottom_tee,
-            )
+            output += self.__separator_to_ascii(body[row_index - 1], row)
             # content row
             output += self.__content_row_to_ascii(row)
         return output

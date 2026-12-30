@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from wcwidth import wcswidth
 
@@ -292,9 +294,8 @@ def test_merge_up_wraps_across_separator(continuation):
     )
     assert text.splitlines()[3:-1] == [
         "| Milk | $2.99 |    Milk is a     |",
-        "|      +-------+                  |",
-        "|      | $2.50 |    nutritious    |",
-        "|      |       |     beverage     |",
+        "|      +-------+    nutritious    |",
+        "|      | $2.50 |     beverage     |",
     ]
 
 
@@ -314,11 +315,10 @@ def test_merge_up_respects_explicit_lines(use_wcwidth):
         "┌───────┬───┐\n"
         "│  one  │ a │\n"
         "│  two  │ b │\n"
-        "│       ├───┤\n"
-        "│   x   │ c │\n"
-        "│       ├───┤\n"
+        "│   x   ├───┤\n"
+        "│       │ c │\n"
+        "│  end  ├───┤\n"
         "│       │ d │\n"
-        "│  end  │   │\n"
         "└───────┴───┘"
     )
 
@@ -331,7 +331,7 @@ def test_merge_up_wide_text():
     )
     assert len({wcswidth(line) for line in text.splitlines()}) == 1
     assert "│中│x│" in text
-    assert "│文│y│" in text
+    assert "│文├─┤" in text
 
 
 @pytest.mark.parametrize(
@@ -344,8 +344,32 @@ def test_invalid_merge_up(body):
 
 
 def test_merge_up_compact():
-    text = t2a(body=[["A", "B"], [Merge.UP, "C"]], style=PresetStyle.thin_compact)
-    assert text.splitlines() == ["┌───────┐", "│ A   B │", "│     C │", "└───────┘"]
+    text = t2a(
+        header=["A\nB\nC\nD", "X"],
+        body=[[Merge.UP, "Y"], [Merge.UP, "Z"]],
+        style=PresetStyle.thin_compact,
+    )
+    assert text.splitlines() == [
+        "┌───────┐",
+        "│ A   X │",
+        "│ B ────┤",
+        "│ C   Y │",
+        "│ D   Z │",
+        "└───────┘",
+    ]
+
+
+def test_merge_up_no_separator_when_all_cells_continue():
+    text = t2a(body=[["a\nb", "x\ny"], [Merge.UP, Merge.UP]], style=PresetStyle.thin_box)
+    assert text.splitlines()[1:-1] == ["│ a │ x │", "│ b │ y │"]
+
+
+@pytest.mark.parametrize("row_sep", [" ", ""])
+def test_merge_up_ignores_unused_heading_separator(row_sep):
+    style = replace(PresetStyle.thin_compact, row_sep=row_sep, heading_col_row_cross="+")
+    body = [["a\nb", "x"], [Merge.UP, "y"]]
+    assert t2a(body=body, style=style) == t2a(body=body, style=PresetStyle.thin_compact)
+    assert t2a(body=body, style=style, first_col_heading=True).splitlines()[2] == "│ b +    "
 
 
 def test_merge_up_fixed_width_too_small():
@@ -368,8 +392,8 @@ def test_merge_up_wraps_in_a_single_column():
     assert text.splitlines() == [
         "┌─────┬───┐",
         "│ one │ x │",
-        "│     ├───┤",
-        "│ two │ y │",
+        "│ two ├───┤",
+        "│     │ y │",
         "└─────┴───┘",
     ]
     with pytest.raises(ColumnWidthTooSmallError):
@@ -405,8 +429,8 @@ def test_merge_up_decimal_rectangle(use_wcwidth):
     assert text.splitlines() == [
         "┌─────┬───┐",
         "│ 123 │ x │",
-        "│     ├───┤",
-        "│  45 │ y │",
+        "│  45 ├───┤",
+        "│     │ y │",
         "└─────┴───┘",
     ]
 
