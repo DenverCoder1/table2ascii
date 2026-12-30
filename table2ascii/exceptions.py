@@ -227,6 +227,24 @@ class InvalidAlignmentError(TableOptionError):
         )
 
 
+class InvalidMergeError(TableOptionError):
+    """Exception raised when a vertical merge does not form a rectangle
+    with the cell above.
+
+    This class is a subclass of :class:`TableOptionError`.
+
+    Attributes:
+        reason (:class:`str`): Why the merge is invalid
+    """
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(self._message())
+
+    def _message(self) -> str:
+        return f"Invalid merge: {self.reason}."
+
+
 class TableStyleTooLongError(Table2AsciiError, ValueError):
     """Exception raised when the number of characters passed in the string
     for creating the table style exceeds the number of parameters that the

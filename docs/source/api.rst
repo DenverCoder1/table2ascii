@@ -61,6 +61,8 @@ Exceptions
 
 .. autoexception:: InvalidAlignmentError
 
+.. autoexception:: InvalidMergeError
+
 .. autoexception:: TableStyleTooLongError
 
 Warnings

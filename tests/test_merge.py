@@ -4,9 +4,9 @@ from wcwidth import wcswidth
 from table2ascii import (
     Alignment,
     ColumnWidthTooSmallError,
+    InvalidMergeError,
     Merge,
     PresetStyle,
-    TableOptionError,
     table2ascii as t2a,
 )
 
@@ -280,6 +280,24 @@ def test_merge_up_header_footer_without_body():
     ]
 
 
+@pytest.mark.parametrize("continuation", [Merge.UP, Merge.LEFT])
+def test_merge_up_wraps_across_separator(continuation):
+    text = t2a(
+        header=["Name", "Price", "Category", "Stock"],
+        body=[
+            ["Milk", "$2.99", "Milk is a nutritious beverage", Merge.LEFT],
+            [Merge.UP, "$2.50", Merge.UP, continuation],
+        ],
+        style=PresetStyle.ascii_box,
+    )
+    assert text.splitlines()[3:-1] == [
+        "| Milk | $2.99 |    Milk is a     |",
+        "|      +-------+                  |",
+        "|      | $2.50 |    nutritious    |",
+        "|      |       |     beverage     |",
+    ]
+
+
 @pytest.mark.parametrize("use_wcwidth", [True, False])
 def test_merge_up_respects_explicit_lines(use_wcwidth):
     text = t2a(
@@ -321,7 +339,7 @@ def test_merge_up_wide_text():
     [[[Merge.UP]], [["A", "B"], [Merge.UP, Merge.LEFT]], [["A", Merge.LEFT], [Merge.UP, "B"]]],
 )
 def test_invalid_merge_up(body):
-    with pytest.raises(TableOptionError):
+    with pytest.raises(InvalidMergeError):
         t2a(body=body)
 
 

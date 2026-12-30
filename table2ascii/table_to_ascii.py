@@ -19,8 +19,8 @@ from .exceptions import (
     InvalidAlignmentError,
     InvalidCellPaddingError,
     InvalidColumnWidthError,
+    InvalidMergeError,
     NoHeaderBodyOrFooterError,
-    TableOptionError,
 )
 from .merge import Merge
 from .options import Options
@@ -39,7 +39,12 @@ class _Row(List[SupportsStr]):
 
     def __init__(self, values: Sequence[SupportsStr]):
         super().__init__(values)
-        self.up = {i for i, value in enumerate(self) if value is Merge.UP} or None
+        # A LEFT following an UP continues the same rectangular cell.
+        up: set[int] = set()
+        for i, value in enumerate(self):
+            if value is Merge.UP or (value is Merge.LEFT and i - 1 in up):
+                up.add(i)
+        self.up = up or None
         self.down: set[int] | None = None
 
     def is_vertical(self, col: int) -> bool:
@@ -129,7 +134,7 @@ class TableToAscii:
     def __prepare_spans(self, rows: list[_Row], widths: Sequence[int | None] | None) -> None:
         """Validate rectangles and carry their horizontal joins into subsequent rows."""
         if rows[0].up:
-            raise TableOptionError("Merge.UP requires a row above")
+            raise InvalidMergeError("Merge.UP requires a row above")
         for row, below in zip(rows, rows[1:]):
             if not below.up:
                 continue
@@ -139,9 +144,9 @@ class TableToAscii:
                 if not joined:
                     continue
                 if joined != end - start:
-                    raise TableOptionError("Merge.UP must cover the entire merged cell")
+                    raise InvalidMergeError("Merge.UP must cover the entire merged cell")
                 if end < self.__columns and below[end] is Merge.LEFT:
-                    raise TableOptionError("Merge.UP cannot extend beyond the cell above")
+                    raise InvalidMergeError("Merge.UP cannot extend beyond the cell above")
                 for col in range(start + 1, end):
                     below[col] = Merge.LEFT
 
