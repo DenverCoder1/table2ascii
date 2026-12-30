@@ -234,7 +234,48 @@ def test_merge_up_issue_104():
     )
 
 
-def test_merge_left_and_up_square():
+@pytest.mark.parametrize(
+    ("style", "expected"),
+    [
+        (
+            PresetStyle.double_thin_box,
+            (
+                "╔═════╦═════╤═════╤═════╤═════╦═════╗\n"
+                "║  0  ║  1  │  A  │  B  │  C  ║  D  ║\n"
+                "╠═════╣     ╞═════╡     │     ║     ║\n"
+                "║  A  ║     │  C  │     │     ║     ║\n"
+                "╟─────╨─────┼─────┴─────┼─────╫─────╢\n"
+                "║     D     │     E     │  F  ║  G  ║\n"
+                "╟─────╥─────┤           ├─────╫─────╢\n"
+                "║  F  ║  G  │           │  J  ║  K  ║\n"
+                "╟─────╢     ├─────┬─────┤     ║     ║\n"
+                "║  J  ║     │  L  │  M  │     ║     ║\n"
+                "╠═════╩═════╡     ╞═════╪═════╣     ║\n"
+                "║  Footer   │     │  N  │  O  ║     ║\n"
+                "╚═══════════╧═════╧═════╧═════╩═════╝"
+            ),
+        ),
+        (
+            PresetStyle.ascii_box,
+            (
+                "+-----+-----+-----+-----+-----+-----+\n"
+                "|  0  |  1  |  A  |  B  |  C  |  D  |\n"
+                "+-----+     +-----+     |     |     |\n"
+                "|  A  |     |  C  |     |     |     |\n"
+                "+-----+-----+-----+-----+-----+-----+\n"
+                "|     D     |     E     |  F  |  G  |\n"
+                "+-----+-----+           +-----+-----+\n"
+                "|  F  |  G  |           |  J  |  K  |\n"
+                "+-----+     +-----+-----+     |     |\n"
+                "|  J  |     |  L  |  M  |     |     |\n"
+                "+-----+-----+     +-----+-----+     |\n"
+                "|  Footer   |     |  N  |  O  |     |\n"
+                "+-----------+-----+-----+-----+-----+"
+            ),
+        ),
+    ],
+)
+def test_merge_left_and_up_square(style, expected):
     text = t2a(
         header=["0", "1", "A", "B", "C", "D"],
         body=[
@@ -247,24 +288,53 @@ def test_merge_left_and_up_square():
         footer=["Footer", Merge.LEFT, Merge.UP, "N", "O", Merge.UP],
         first_col_heading=True,
         last_col_heading=True,
-        style=PresetStyle.double_thin_box,
-    )
-    expected = (
-        "╔═════╦═════╤═════╤═════╤═════╦═════╗\n"
-        "║  0  ║  1  │  A  │  B  │  C  ║  D  ║\n"
-        "╠═════╣     ╞═════╡     │     ║     ║\n"
-        "║  A  ║     │  C  │     │     ║     ║\n"
-        "╟─────╨─────┼─────┴─────┼─────╫─────╢\n"
-        "║     D     │     E     │  F  ║  G  ║\n"
-        "╟─────╥─────┤           ├─────╫─────╢\n"
-        "║  F  ║  G  │           │  J  ║  K  ║\n"
-        "╟─────╢     ├─────┬─────┤     ║     ║\n"
-        "║  J  ║     │  L  │  M  │     ║     ║\n"
-        "╠═════╩═════╡     ╞═════╪═════╣     ║\n"
-        "║  Footer   │     │  N  │  O  ║     ║\n"
-        "╚═══════════╧═════╧═════╧═════╩═════╝"
+        style=style,
     )
     assert text == expected
+
+
+def test_merge_up_long_text_in_square():
+    text = t2a(
+        header=["Name", "Price", "Category", "Stock"],
+        body=[
+            ["Milk", "$2.99", "This rectangle intentionally left blank", Merge.LEFT],
+            [Merge.UP, "$2.50", Merge.UP, Merge.UP],
+        ],
+        footer=["Description", "Milk is a nutritious beverage", Merge.LEFT, Merge.LEFT],
+        style=PresetStyle.ascii_box,
+    )
+    assert text.splitlines() == [
+        "+-------------+-------+----------+-------+",
+        "|    Name     | Price | Category | Stock |",
+        "+-------------+-------+----------+-------+",
+        "|    Milk     | $2.99 |  This rectangle  |",
+        "|             +-------+  intentionally   |",
+        "|             | $2.50 |    left blank    |",
+        "+-------------+-------+------------------+",
+        "| Description |   Milk is a nutritious   |",
+        "|             |         beverage         |",
+        "+-------------+--------------------------+",
+    ]
+
+
+def test_merge_left_after_up_in_double_box():
+    text = t2a(
+        header=["Name", "Price", "Category", "Stock"],
+        body=[
+            ["Milk", "$2.99", "N/A", Merge.LEFT],
+            [Merge.UP, "$2.50", Merge.UP, Merge.LEFT],
+        ],
+        style=PresetStyle.double_box,
+    )
+    assert text.splitlines() == [
+        "╔══════╦═══════╦══════════╦═══════╗",
+        "║ Name ║ Price ║ Category ║ Stock ║",
+        "╠══════╬═══════╬══════════╩═══════╣",
+        "║ Milk ║ $2.99 ║       N/A        ║",
+        "║      ╠═══════╣                  ║",
+        "║      ║ $2.50 ║                  ║",
+        "╚══════╩═══════╩══════════════════╝",
+    ]
 
 
 def test_merge_up_header_footer_without_body():
@@ -279,6 +349,67 @@ def test_merge_up_header_footer_without_body():
         "│    ├───┬───┤",
         "│    │ A │ B │",
         "└────┴───┴───┘",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("second", "third"),
+    [
+        (Merge.UP, Merge.UP),
+        (Merge.UP, Merge.LEFT),
+        (Merge.LEFT, Merge.UP),
+        (Merge.LEFT, Merge.LEFT),
+    ],
+)
+def test_merge_up_rectangle_continuations_across_sections(second, third):
+    text = t2a(
+        header=["A", Merge.LEFT, Merge.LEFT, "B"],
+        body=[[Merge.UP, second, third, "C"], [Merge.UP, second, third, "D"]],
+        footer=[Merge.UP, second, third, "E"],
+        style=PresetStyle.thin_box,
+    )
+    assert text.splitlines() == [
+        "┌────────┬───┐",
+        "│   A    │ B │",
+        "│        ├───┤",
+        "│        │ C │",
+        "│        ├───┤",
+        "│        │ D │",
+        "│        ├───┤",
+        "│        │ E │",
+        "└────────┴───┘",
+    ]
+
+
+def test_merge_up_rectangles_at_both_edges():
+    text = t2a(
+        body=[
+            ["a\nb\nc", Merge.LEFT, "x\ny\nz", Merge.LEFT],
+            [Merge.UP, Merge.LEFT, Merge.UP, Merge.LEFT],
+            [Merge.UP, Merge.LEFT, Merge.UP, Merge.LEFT],
+        ],
+        style=PresetStyle.thin_box,
+    )
+    assert text.splitlines() == [
+        "┌─────┬─────┐",
+        "│  a  │  x  │",
+        "│  b  │  y  │",
+        "│  c  │  z  │",
+        "└─────┴─────┘",
+    ]
+
+
+def test_merge_up_with_leading_left():
+    text = t2a(
+        body=[["A", "B"], [Merge.LEFT, Merge.UP]],
+        style=PresetStyle.thin_box,
+    )
+    assert text.splitlines() == [
+        "┌───┬───┐",
+        "│ A │ B │",
+        "├───┤   │",
+        "│   │   │",
+        "└───┴───┘",
     ]
 
 
@@ -335,12 +466,77 @@ def test_merge_up_wide_text():
 
 
 @pytest.mark.parametrize(
-    "body",
-    [[[Merge.UP]], [["A", "B"], [Merge.UP, Merge.LEFT]], [["A", Merge.LEFT], [Merge.UP, "B"]]],
+    ("body", "message"),
+    [
+        ([[Merge.UP]], "Merge.UP requires a row above"),
+        ([["A", "B"], [Merge.UP, Merge.LEFT]], "Merge.UP cannot extend beyond the cell above"),
+        ([["A", Merge.LEFT], [Merge.UP, "B"]], "Merge.UP must cover the entire merged cell"),
+        ([["A", "B", "C"], [Merge.UP, Merge.LEFT, Merge.LEFT]], "Merge.UP cannot extend beyond"),
+        ([["A", Merge.LEFT, Merge.LEFT], [Merge.UP, Merge.LEFT, "B"]], "must cover the entire"),
+        ([["A", Merge.LEFT, "B"], ["C", Merge.UP, "D"]], "must cover the entire merged cell"),
+        (
+            [["A", "B", "C"], [Merge.LEFT, Merge.UP, Merge.LEFT]],
+            "Merge.UP cannot extend beyond the cell above",
+        ),
+    ],
 )
-def test_invalid_merge_up(body):
-    with pytest.raises(InvalidMergeError):
+def test_invalid_merge_up(body, message):
+    with pytest.raises(InvalidMergeError, match=message):
         t2a(body=body)
+
+
+@pytest.mark.parametrize("section", ["header", "footer"])
+def test_merge_up_requires_a_row_above_in_headings(section):
+    with pytest.raises(InvalidMergeError, match="Merge.UP requires a row above"):
+        # section will be either "header" or "footer"
+        t2a(**{section: [Merge.UP]})  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize(
+    ("header", "body", "footer", "row_index", "column_index", "reason"),
+    [
+        (["A", Merge.UP], None, None, 0, 1, "requires a row above"),
+        (None, None, ["A", Merge.UP, Merge.UP], 0, 1, "requires a row above"),
+        (None, [["A", Merge.UP], ["B", "C"]], None, 0, 1, "requires a row above"),
+        (["A", "B"], [["C", "D"], [Merge.UP, Merge.LEFT]], None, 2, 1, "cannot extend beyond"),
+        (["A", "B"], [["C", Merge.LEFT], [Merge.UP, "E"]], None, 2, 0, "must cover the entire"),
+        (None, [["A", Merge.LEFT], [Merge.UP, "B"]], None, 1, 0, "must cover the entire"),
+        (
+            ["A", "B", "C"],
+            [["D", Merge.LEFT, "E"], ["F", Merge.UP, "G"]],
+            None,
+            2,
+            1,
+            "must cover the entire",
+        ),
+        (["A", "B"], [["C", "D"]], [Merge.UP, Merge.LEFT], 2, 1, "cannot extend beyond"),
+        (
+            None,
+            [["A", "B", "C"], [Merge.LEFT, Merge.UP, Merge.LEFT]],
+            None,
+            1,
+            2,
+            "cannot extend beyond",
+        ),
+        (["A", Merge.LEFT], None, [Merge.UP, "C"], 1, 0, "must cover the entire"),
+    ],
+)
+def test_invalid_merge_location(header, body, footer, row_index, column_index, reason):
+    with pytest.raises(InvalidMergeError, match=reason) as exc_info:
+        t2a(header=header, body=body, footer=footer)
+
+    error = exc_info.value
+    assert error.row_index == row_index
+    assert error.column_index == column_index
+    assert f"row {row_index}, column {column_index}" in str(error)
+
+
+def test_invalid_merge_without_location():
+    error = InvalidMergeError("some reason")
+    assert error.reason == "some reason"
+    assert error.row_index is None
+    assert error.column_index is None
+    assert str(error) == "Invalid merge: some reason."
 
 
 def test_merge_up_compact():

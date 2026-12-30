@@ -235,14 +235,28 @@ class InvalidMergeError(TableOptionError):
 
     Attributes:
         reason (:class:`str`): Why the merge is invalid
+        row_index (:class:`int`): The zero-based row index in the table, including the
+            header and footer when present, or :data:`None` if not provided
+        column_index (:class:`int`): The zero-based column index in the row, or
+            :data:`None` if not provided
     """
 
-    def __init__(self, reason: str):
+    def __init__(
+        self, reason: str, row_index: int | None = None, column_index: int | None = None
+    ):
         self.reason = reason
+        self.row_index = row_index
+        self.column_index = column_index
         super().__init__(self._message())
 
     def _message(self) -> str:
-        return f"Invalid merge: {self.reason}."
+        location = []
+        if self.row_index is not None:
+            location.append(f"row {self.row_index}")
+        if self.column_index is not None:
+            location.append(f"column {self.column_index}")
+        suffix = f" at {', '.join(location)}" if location else ""
+        return f"Invalid merge: {self.reason}{suffix}."
 
 
 class TableStyleTooLongError(Table2AsciiError, ValueError):

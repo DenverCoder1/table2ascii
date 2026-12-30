@@ -135,19 +135,23 @@ class TableToAscii:
     def __prepare_spans(self, rows: list[_Row], widths: Sequence[int | None] | None) -> None:
         """Validate rectangles and carry their horizontal joins into subsequent rows."""
         if rows[0].up:
-            raise InvalidMergeError("Merge.UP requires a row above")
-        for row, below in zip(rows, rows[1:]):
+            raise InvalidMergeError("Merge.UP requires a row above", 0, min(rows[0].up))
+        for row_index, (row, below) in enumerate(zip(rows, rows[1:]), start=1):
             if not below.up:
                 continue
             row.down = below.up
             for start, end in row.spans():
-                joined = sum(col in below.up for col in range(start, end))
+                joined = below.up.intersection(range(start, end))
                 if not joined:
                     continue
-                if joined != end - start:
-                    raise InvalidMergeError("Merge.UP must cover the entire merged cell")
+                if len(joined) != end - start:
+                    raise InvalidMergeError(
+                        "Merge.UP must cover the entire merged cell", row_index, min(joined)
+                    )
                 if end < self.__columns and below[end] is Merge.LEFT:
-                    raise InvalidMergeError("Merge.UP cannot extend beyond the cell above")
+                    raise InvalidMergeError(
+                        "Merge.UP cannot extend beyond the cell above", row_index, end
+                    )
                 for col in range(start + 1, end):
                     below[col] = Merge.LEFT
 
