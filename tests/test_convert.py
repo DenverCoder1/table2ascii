@@ -1,5 +1,6 @@
 import pytest
 
+from table2ascii import Merge
 from table2ascii import table2ascii as t2a
 from table2ascii.exceptions import (
     BodyColumnCountMismatchError,
@@ -414,3 +415,34 @@ def test_tab_stops_use_column_width_mode():
 @pytest.mark.parametrize("separator", ["\r\n", "\v", "\x85", "\u2028"])
 def test_tab_stops_restart_on_each_line(separator):
     assert t2a(body=[[f"abc{separator}a\tb\tc"]]) == t2a(body=[["abc\na       b       c"]])
+
+
+@pytest.mark.parametrize(
+    ("cell", "expanded"),
+    [
+        ("1234567\tX", "1234567 X"),
+        ("12345678\tX", "12345678" + " " * 8 + "X"),
+        ("123456789\tX", "123456789" + " " * 7 + "X"),
+        ("a\t\tb", "a" + " " * 15 + "b"),
+        ("\tX", " " * 8 + "X"),
+        ("a\t", "a" + " " * 7),
+        ("\t", " " * 8),
+        ("e\u0301\tX", "e\u0301" + " " * 7 + "X"),
+    ],
+)
+def test_tab_expansion_at_cell_and_tab_boundaries(cell, expanded):
+    assert t2a(body=[[cell]]) == t2a(body=[[expanded]])
+
+
+def test_tab_stops_restart_in_each_column():
+    assert t2a(body=[["a\tb", "abc\td"]]) == t2a(body=[["a       b", "abc     d"]])
+
+
+def test_tabs_expand_before_wrapping_merged_cells():
+    def render(cell):
+        return t2a(
+            body=[[cell, Merge.LEFT, "x"], [Merge.UP, Merge.UP, "y"]],
+            column_widths=[4, 4, 3],
+        )
+
+    assert render("a\tb") == render("a       b")
