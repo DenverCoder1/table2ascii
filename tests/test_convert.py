@@ -1,7 +1,6 @@
 import pytest
 
-from table2ascii import Merge
-from table2ascii import table2ascii as t2a
+from table2ascii import Merge, table2ascii as t2a
 from table2ascii.exceptions import (
     BodyColumnCountMismatchError,
     FooterColumnCountMismatchError,
