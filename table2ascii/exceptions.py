@@ -242,9 +242,7 @@ class InvalidMergeError(TableOptionError):
             :data:`None` if not provided
     """
 
-    def __init__(
-        self, reason: str, row_index: int | None = None, column_index: int | None = None
-    ):
+    def __init__(self, reason: str, row_index: int | None = None, column_index: int | None = None):
         self.reason = reason
         self.row_index = row_index
         self.column_index = column_index
