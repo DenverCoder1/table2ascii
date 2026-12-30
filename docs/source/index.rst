@@ -14,7 +14,7 @@ Installation
 
 ``pip install -U table2ascii``
 
-**Requirements:** ``Python 3.8+``
+**Requirements:** ``Python 3.11+``
 
 Contents
 --------
