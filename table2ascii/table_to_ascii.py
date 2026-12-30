@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import textwrap
+from collections.abc import Iterator, Sequence
+from itertools import islice
 from math import ceil, floor
-from collections.abc import Sequence
+from typing import List
 
 from wcwidth import width, wrap as wcwidth_wrap
 
@@ -17,12 +19,49 @@ from .exceptions import (
     InvalidAlignmentError,
     InvalidCellPaddingError,
     InvalidColumnWidthError,
+    MergeUpExceedsCellError,
+    MergeUpPartialCellError,
+    MergeUpWithoutRowAboveError,
     NoHeaderBodyOrFooterError,
 )
 from .merge import Merge
 from .options import Options
 from .preset_style import PresetStyle
 from .table_style import TableStyle
+
+# Remove the left or right arm of a box junction where a vertical span begins.
+_LEFT_TEES = str.maketrans("┼╋╬╪╫┿", "├┣╠╞╟┝")
+_RIGHT_TEES = str.maketrans("┼╋╬╪╫┿", "┤┫╣╡╢┥")
+
+
+class _Row(List[SupportsStr]):
+    """Keep vertical joins separate from wrapped content and horizontal joins."""
+
+    __slots__ = ("up", "down", "separator")
+
+    def __init__(self, values: Sequence[SupportsStr]):
+        super().__init__(values)
+        # A LEFT following an UP continues the same rectangular cell.
+        up: set[int] = set()
+        for i, value in enumerate(self):
+            if value is Merge.UP or (value is Merge.LEFT and i - 1 in up):
+                up.add(i)
+        self.up = up or None
+        self.down: set[int] | None = None
+        self.separator: _Row | None = None
+
+    def is_vertical(self, col: int) -> bool:
+        """Return whether this cell extends into the preceding or following row."""
+        return col in (self.up or ()) or col in (self.down or ())
+
+    def spans(self) -> Iterator[tuple[int, int]]:
+        """Yield the start and exclusive end of each cell, including horizontal joins."""
+        start = 0
+        for col in range(1, len(self)):
+            if self[col] is not Merge.LEFT:
+                yield start, col
+                start = col
+        yield start, len(self)
 
 
 class TableToAscii:
@@ -44,9 +83,9 @@ class TableToAscii:
             options: The options for the table
         """
         # initialize fields
-        self.__header = list(header) if header else None
-        self.__body = list([list(row) for row in body]) if body else None
-        self.__footer = list(footer) if footer else None
+        self.__header = _Row(header) if header else None
+        self.__body = [_Row(row) for row in body] if body else None
+        self.__footer = _Row(footer) if footer else None
         self.__style = options.style
         self.__first_col_heading = options.first_col_heading
         self.__last_col_heading = options.last_col_heading
@@ -74,20 +113,107 @@ class TableToAscii:
             options.number_alignments, default=self.__alignments
         )
 
-        # keep track of the number widths and positions of the decimal points for decimal alignment
-        decimal_widths, decimal_positions = self.__calculate_decimal_widths_and_positions()
-        self.__decimal_widths: list[int] = decimal_widths
-        self.__decimal_positions: list[int] = decimal_positions
-
-        # calculate or use given column widths
-        self.__column_widths = self.__calculate_column_widths(options.column_widths)
-
         # check if the cell padding is valid
         if self.__cell_padding < 0:
             raise InvalidCellPaddingError(self.__cell_padding)
 
         # if any row starts with Merge.LEFT, replace it with an empty string
         self.__fix_rows_beginning_with_merge()
+
+        rows = [row for row in (self.__header, *(self.__body or []), self.__footer) if row]
+        self.__has_vertical_merges = any(row.up for row in rows)
+        if options.column_widths and len(options.column_widths) != self.__columns:
+            raise ColumnWidthsCountMismatchError(options.column_widths, self.__columns)
+        if self.__has_vertical_merges:
+            self.__prepare_spans(rows, options.column_widths)
+
+        self.__decimal_sizes = self.__measure_decimals(rows)
+        self.__column_widths = self.__calculate_column_widths(options.column_widths)
+        if self.__has_vertical_merges:
+            if self.__decimal_sizes or (not self.__cell_padding and self.__use_wcwidth):
+                self.__fit_merged_cells(rows, options.column_widths)
+            self.__merge_rows(rows)
+
+    def __prepare_spans(self, rows: list[_Row], widths: Sequence[int | None] | None) -> None:
+        """Validate rectangles and carry their horizontal joins into subsequent rows."""
+        if rows[0].up:
+            raise MergeUpWithoutRowAboveError(0, min(rows[0].up))
+        for row_index, (row, below) in enumerate(zip(rows, rows[1:]), start=1):
+            if not below.up:
+                continue
+            row.down = below.up
+            for start, end in row.spans():
+                joined = below.up.intersection(range(start, end))
+                if not joined:
+                    continue
+                if len(joined) != end - start:
+                    raise MergeUpPartialCellError(row_index, min(joined))
+                if end < self.__columns and below[end] is Merge.LEFT:
+                    raise MergeUpExceedsCellError(row_index, end)
+                for col in range(start + 1, end):
+                    below[col] = Merge.LEFT
+
+                # Wrap fixed-width cells before measuring decimal alignment.
+                if not widths:
+                    continue
+                fixed = [w for w in widths[start:end] if w is not None]
+                if len(fixed) != end - start:
+                    continue
+                separators = (end - start - 1) * len(self.__style.col_sep)
+                text_width = sum(fixed) + separators - 2 * self.__cell_padding
+                if text_width > 0 and self.__widest_line(row[start]) > text_width:
+                    row[start] = self.__wrap_lines(str(row[start]), text_width)
+
+    def __fit_merged_cells(self, rows: list[_Row], requested: Sequence[int | None] | None) -> None:
+        """Reserve space for aligned numbers and wide glyphs across a whole span."""
+        for row in rows:
+            for start, end in row.spans():
+                if end == start + 1:
+                    continue
+                separators = (end - start - 1) * len(self.__style.col_sep)
+                available = sum(self.__column_widths[start:end]) + separators
+                decimal_width = sum(self.__decimal_sizes.get((start, end), (0, 0)))
+                minimum = decimal_width + 2 * self.__cell_padding
+                if available < 2 and self.__use_wcwidth:
+                    lines = wcwidth_wrap(str(row[start]), max(1, available))
+                    minimum = max(minimum, max(map(self.__str_width, lines), default=0))
+                extra = minimum - available
+                if extra <= 0:
+                    continue
+                for col in range(start, end):
+                    if not requested or requested[col] is None:
+                        self.__column_widths[col] += extra
+                        break
+                else:
+                    current = self.__column_widths[start]
+                    raise ColumnWidthTooSmallError(start, current, current + extra)
+
+    def __merge_rows(self, rows: list[_Row]) -> None:
+        """Continue rectangular spans and distribute their text from top to bottom."""
+        pending: dict[int, Iterator[str]] = {}
+        for index, row in enumerate(rows):
+            row[:] = self.__wrap_long_lines_in_merged_cells(row, self.__style.col_sep)
+            # Render without the spanning cells first. Only consume a line if
+            # the neighboring cells actually draw a separator.
+            if row.up and self.__separator_to_ascii(rows[index - 1], row):
+                row.separator = _Row(row)
+                for col, lines in pending.items():
+                    row.separator[col] = next(lines, "")
+            down = row.down
+            # A span ending here uses all remaining lines and can increase this row's height.
+            for col in pending.keys() - (down or ()):
+                row[col] = "".join(pending.pop(col))
+            if not down:
+                continue
+            height = max(
+                [1] + [len(str(cell).splitlines()) for j, cell in enumerate(row) if j not in down]
+            )
+            for col in down:
+                if row[col] is Merge.LEFT:
+                    continue
+                if col not in pending:
+                    pending[col] = iter(str(row[col]).splitlines(keepends=True))
+                row[col] = "".join(islice(pending[col], height))
 
     def __count_columns(self) -> int:
         """Get the number of columns in the table based on the provided header, footer, and body lists.
@@ -158,45 +284,38 @@ class TableToAscii:
             header_size = get_column_width(self.__header, i) if self.__header else 0
             body_size = max(get_column_width(row, i) for row in self.__body) if self.__body else 0
             footer_size = get_column_width(self.__footer, i) if self.__footer else 0
-            min_text_width = max(header_size, body_size, footer_size, self.__decimal_widths[i])
+            decimal_width = sum(self.__decimal_sizes.get((i, i + 1), (0, 0)))
+            min_text_width = max(header_size, body_size, footer_size, decimal_width)
             # get the max and add 2 for padding each side with a space depending on cell padding
             column_widths.append(min_text_width + self.__cell_padding * 2)
         return column_widths
 
-    def __calculate_decimal_widths_and_positions(self) -> tuple[list[int], list[int]]:
-        """Calculate the positions of the decimal points for decimal alignment.
-
-        Returns:
-            A tuple of the widths of the decimal numbers in each column
-            and the positions of the decimal points in each column
-        """
-        decimal_widths: list[int] = [0] * self.__columns
-        decimal_positions: list[int] = [0] * self.__columns
-        for i in range(self.__columns):
-            # skip if the column is not decimal aligned
-            if self.__number_alignments[i] != Alignment.DECIMAL:
-                continue
-            # list all values in the i-th column of header, body, and footer
-            values = [str(self.__header[i])] if self.__header else []
-            values += [str(row[i]) for row in self.__body] if self.__body else []
-            values += [str(self.__footer[i])] if self.__footer else []
-            # filter out values that are not numbers and split at the decimal point
-            split_values = [
-                self.__split_decimal(value) for value in values if self.__is_number(value)
-            ]
-            # skip if there are no decimal values
-            if len(split_values) == 0:
-                continue
-            # get the max number of digits before and after the decimal point
-            max_before_decimal = max(self.__str_width(parts[0]) for parts in split_values)
-            max_after_decimal = max(self.__str_width(parts[1]) for parts in split_values)
-            # add 1 for the decimal point if there are any decimal point values
-            has_decimal = any(self.__is_number(value) and "." in value for value in values)
-            # store the total width of the decimal numbers in the column
-            decimal_widths[i] = max_before_decimal + max_after_decimal + int(has_decimal)
-            # store the max digits before the decimal point for decimal alignment
-            decimal_positions[i] = max_before_decimal
-        return decimal_widths, decimal_positions
+    def __measure_decimals(self, rows: Sequence[_Row]) -> dict[tuple[int, int], tuple[int, int]]:
+        """Measure the space on each side of the decimal point by column range."""
+        sizes: dict[tuple[int, int], tuple[int, int]] = {}
+        if Alignment.DECIMAL not in self.__number_alignments:
+            return sizes
+        for row in rows:
+            for start, end in row.spans():
+                if self.__number_alignments[start] != Alignment.DECIMAL:
+                    continue
+                text = str(row[start])
+                if row.is_vertical(start):
+                    values = text.splitlines()
+                else:
+                    # Keep the existing alignment of cells without a vertical merge.
+                    end = start + 1
+                    values = [text]
+                for value in values:
+                    if not self.__is_number(value):
+                        continue
+                    left, right = self.__split_decimal(value)
+                    before, after = sizes.get((start, end), (0, 0))
+                    sizes[start, end] = (
+                        max(before, self.__str_width(left)),
+                        max(after, self.__str_width(right) + int("." in value)),
+                    )
+        return sizes
 
     def __calculate_column_widths(
         self, user_column_widths: Sequence[int | None] | None
@@ -211,9 +330,6 @@ class TableToAscii:
         """
         column_widths = self.__auto_column_widths()
         if user_column_widths:
-            # check that the right number of columns were specified
-            if len(user_column_widths) != self.__columns:
-                raise ColumnWidthsCountMismatchError(user_column_widths, self.__columns)
             # check that each column is at least as large as the minimum size
             for i in range(len(user_column_widths)):
                 option = user_column_widths[i]
@@ -238,13 +354,14 @@ class TableToAscii:
         if self.__footer and self.__footer[0] == Merge.LEFT:
             self.__footer[0] = ""
 
-    def __pad(self, cell_value: SupportsStr, width: int, col_index: int) -> str:
+    def __pad(self, cell_value: SupportsStr, width: int, col_index: int, end: int) -> str:
         """Pad a string of text to a given width with specified alignment
 
         Args:
             cell_value: The text in the cell to pad
             width: The width in characters to pad to
             col_index: The index of the column
+            end: The exclusive end of the decimal alignment range
 
         Returns:
             The padded text
@@ -256,8 +373,9 @@ class TableToAscii:
             # if the number alignment is decimal, pad such that the decimal point
             # is aligned to the column's decimal position and use the default alignment
             if self.__number_alignments[col_index] == Alignment.DECIMAL:
-                decimal_position = self.__decimal_positions[col_index]
-                decimal_max_width = self.__decimal_widths[col_index]
+                sizes = self.__decimal_sizes.get((col_index, end), (0, 0))
+                decimal_position = sizes[0]
+                decimal_max_width = sum(sizes)
                 text_before_decimal = self.__split_decimal(text)[0]
                 before = " " * (decimal_position - self.__str_width(text_before_decimal))
                 after = " " * (decimal_max_width - self.__str_width(text) - len(before))
@@ -283,6 +401,16 @@ class TableToAscii:
             return (" " * (width - text_width)) + padded_text
         raise InvalidAlignmentError(alignment)
 
+    def __wrap_lines(self, cell: str, text_width: int) -> str:
+        """Preserve explicit line breaks when wrapping text across rows."""
+        wrap = wcwidth_wrap if self.__use_wcwidth else textwrap.wrap
+        if not self.__has_vertical_merges:
+            return "\n".join(wrap(cell, text_width))
+        return "\n".join(
+            "\n".join(wrap(line, text_width)) if self.__str_width(line) > text_width else line
+            for line in cell.split("\n")
+        )
+
     def __wrap_long_lines_in_merged_cells(
         self, row: Sequence[SupportsStr], column_separator: str
     ) -> list[SupportsStr]:
@@ -297,7 +425,7 @@ class TableToAscii:
         """
         wrapped_row: list[SupportsStr] = []
         for col_index, cell in enumerate(row):
-            if cell is Merge.LEFT:
+            if isinstance(cell, Merge):
                 wrapped_row.append(cell)
                 continue
             merged_width = self.__column_widths[col_index]
@@ -310,11 +438,7 @@ class TableToAscii:
             # if the text is too wide, wrap it
             inner_cell_width = merged_width - self.__cell_padding * 2
             if self.__widest_line(cell) > inner_cell_width:
-                if self.__use_wcwidth:
-                    # wrap by display width so that wide characters are accounted for
-                    cell = "\n".join(wcwidth_wrap(cell, inner_cell_width))
-                else:
-                    cell = textwrap.fill(cell, inner_cell_width)
+                cell = self.__wrap_lines(cell, inner_cell_width)
             # add the wrapped cell to the row
             wrapped_row.append(cell)
         return wrapped_row
@@ -327,7 +451,7 @@ class TableToAscii:
         right_edge: str,
         filler: str | Sequence[SupportsStr],
         previous_content_row: Sequence[SupportsStr] | None = None,
-        next_content_row: Sequence[SupportsStr] | None = None,
+        next_content_row: _Row | None = None,
         top_tee: str | None = None,
         bottom_tee: str | None = None,
         heading_col_top_tee: str | None = None,
@@ -340,7 +464,7 @@ class TableToAscii:
         """
         output = ""
         # wrap long lines in merged cells
-        if isinstance(filler, list):
+        if isinstance(filler, list) and not self.__has_vertical_merges:
             filler = self.__wrap_long_lines_in_merged_cells(filler, column_separator)
         # find the maximum number of lines a single cell in the column has (minimum of 1)
         num_lines = max(len(str(cell).splitlines()) for cell in filler) or 1
@@ -374,7 +498,7 @@ class TableToAscii:
         right_edge: str,
         filler: str | Sequence[SupportsStr],
         previous_content_row: Sequence[SupportsStr] | None = None,
-        next_content_row: Sequence[SupportsStr] | None = None,
+        next_content_row: _Row | None = None,
         top_tee: str | None = None,
         bottom_tee: str | None = None,
         heading_col_top_tee: str | None = None,
@@ -385,6 +509,16 @@ class TableToAscii:
         Returns:
             The line in the ascii table
         """
+        if next_content_row and next_content_row.up:
+            if len(next_content_row.up) == self.__columns:
+                return ""
+            # Skip compact separators without visiting each column.
+            border = str(filler) + left_edge + right_edge + heading_col_sep + column_separator
+            tees = (top_tee, bottom_tee, heading_col_top_tee, heading_col_bottom_tee)
+            if not border.strip() and not any(tee and tee.strip() for tee in tees):
+                return ""
+            if 0 in next_content_row.up:
+                left_edge = self.__style.left_and_right_edge if next_content_row.separator else ""
         output = left_edge
         # add columns
         for col_index in range(self.__columns):
@@ -414,7 +548,7 @@ class TableToAscii:
         right_edge: str,
         filler: str | Sequence[SupportsStr],
         previous_content_row: Sequence[SupportsStr] | None = None,
-        next_content_row: Sequence[SupportsStr] | None = None,
+        next_content_row: _Row | None = None,
         top_tee: str | None = None,
         bottom_tee: str | None = None,
         heading_col_top_tee: str | None = None,
@@ -461,9 +595,13 @@ class TableToAscii:
         ):
             sep = filler
         # use column heading if first or last column option is specified
-        if (col_index == 0 and self.__first_col_heading) or (
+        heading_column = (col_index == 0 and self.__first_col_heading) or (
             col_index == self.__columns - 2 and self.__last_col_heading
-        ):
+        )
+        if self.__has_vertical_merges and prev_row_next_value is next_row_next_value is Merge.LEFT:
+            # No heading divider reaches this junction from either side.
+            heading_column = False
+        if heading_column:
             sep = heading_col_sep
             # handle separators between rows when previous or next row is a merged cell
             if heading_col_top_tee and prev_row_next_value is Merge.LEFT:
@@ -476,6 +614,28 @@ class TableToAscii:
         # if this is cell contents and the next column is Merge.LEFT, don't add a separator
         if next_value is Merge.LEFT:
             sep = ""
+        if next_content_row and next_content_row.up:
+            up = col_index in next_content_row.up
+            next_up = col_index + 1 in next_content_row.up
+            if up:
+                if next_content_row.separator is None:
+                    # Check for a visible border without counting the span's own edges.
+                    return "" if next_up or col_index == self.__columns - 1 else sep
+                output = self.__get_padded_cell_line_content(
+                    0, col_index, self.__style.col_sep, next_content_row.separator
+                )
+            if up and col_index == self.__columns - 1:
+                sep = self.__style.left_and_right_edge
+            elif up and next_up:
+                if next_row_next_value is Merge.LEFT:
+                    sep = ""
+                elif heading_column:
+                    sep = self.__style.heading_col_sep
+                else:
+                    sep = self.__style.col_sep
+            elif up or next_up:
+                # Keep only the arm pointing towards the unmerged cell.
+                sep = sep.translate(_LEFT_TEES if up else _RIGHT_TEES)
         return output + sep
 
     def __get_padded_cell_line_content(
@@ -489,16 +649,21 @@ class TableToAscii:
         col_lines = str(filler[col_index]).splitlines()
         col_content = col_lines[line_index] if line_index < len(col_lines) else ""
         pad_width = self.__column_widths[col_index]
+        end = col_index + 1
         # if the columns to the right are Merge.LEFT, add their width to the padding
         for other_col_index in range(col_index + 1, self.__columns):
             if filler[other_col_index] is not Merge.LEFT:
                 break
             pad_width += self.__column_widths[other_col_index] + len(column_separator)
+            end = other_col_index + 1
+        if end > col_index + 1 and not (isinstance(filler, _Row) and filler.is_vertical(col_index)):
+            end = col_index + 1
         # pad the text to the width of the column using the alignment
         return self.__pad(
             cell_value=col_content,
             width=pad_width,
             col_index=col_index,
+            end=end,
         )
 
     def __top_edge_to_ascii(self) -> str:
@@ -560,7 +725,7 @@ class TableToAscii:
     def __heading_sep_to_ascii(
         self,
         previous_content_row: Sequence[SupportsStr] | None = None,
-        next_content_row: Sequence[SupportsStr] | None = None,
+        next_content_row: _Row | None = None,
     ) -> str:
         """Assembles the separator below the header or above footer of the ascii table
 
@@ -572,7 +737,7 @@ class TableToAscii:
             heading_col_sep=self.__style.heading_col_heading_row_cross,
             column_separator=self.__style.heading_row_cross,
             right_edge=self.__style.heading_row_right_tee,
-            filler=self.__style.heading_row_sep,
+            filler=self.__style.heading_row_sep or " ",
             previous_content_row=previous_content_row,
             next_content_row=next_content_row,
             top_tee=self.__style.heading_row_top_tee,
@@ -581,7 +746,25 @@ class TableToAscii:
             heading_col_bottom_tee=self.__style.heading_col_heading_row_bottom_tee,
         )
 
-    def __body_to_ascii(self, body: Sequence[Sequence[SupportsStr]]) -> str:
+    def __separator_to_ascii(self, above: _Row, below: _Row) -> str:
+        """Render the separator between two content rows."""
+        if above is self.__header or below is self.__footer:
+            return self.__heading_sep_to_ascii(above, below)
+        return self.__row_to_ascii(
+            left_edge=self.__style.row_left_tee,
+            heading_col_sep=self.__style.heading_col_row_cross,
+            column_separator=self.__style.col_row_cross,
+            right_edge=self.__style.row_right_tee,
+            filler=self.__style.row_sep or " ",
+            previous_content_row=above,
+            next_content_row=below,
+            top_tee=self.__style.col_row_top_tee,
+            bottom_tee=self.__style.col_row_bottom_tee,
+            heading_col_top_tee=self.__style.heading_col_body_row_top_tee,
+            heading_col_bottom_tee=self.__style.heading_col_body_row_bottom_tee,
+        )
+
+    def __body_to_ascii(self, body: Sequence[_Row]) -> str:
         """Assembles the body of the ascii table
 
         Returns:
@@ -591,19 +774,7 @@ class TableToAscii:
         output = self.__content_row_to_ascii(body[0]) if len(body) else ""
         for row_index, row in enumerate(body[1:], 1):
             # separator between rows
-            output += self.__row_to_ascii(
-                left_edge=self.__style.row_left_tee,
-                heading_col_sep=self.__style.heading_col_row_cross,
-                column_separator=self.__style.col_row_cross,
-                right_edge=self.__style.row_right_tee,
-                filler=self.__style.row_sep,
-                previous_content_row=body[row_index - 1],
-                next_content_row=row,
-                top_tee=self.__style.col_row_top_tee,
-                bottom_tee=self.__style.col_row_bottom_tee,
-                heading_col_top_tee=self.__style.heading_col_body_row_top_tee,
-                heading_col_bottom_tee=self.__style.heading_col_body_row_bottom_tee,
-            )
+            output += self.__separator_to_ascii(body[row_index - 1], row)
             # content row
             output += self.__content_row_to_ascii(row)
         return output
@@ -645,20 +816,24 @@ class TableToAscii:
         """
         # top row of table
         table = self.__top_edge_to_ascii()
+        # A vertical span can join the header directly to the footer.
+        join_headings = not self.__body and self.__has_vertical_merges
         # add table header
         if self.__header:
             table += self.__content_row_to_ascii(self.__header)
-            table += self.__heading_sep_to_ascii(
-                previous_content_row=self.__header,
-                next_content_row=self.__body[0] if self.__body else None,
-            )
+            if not join_headings:
+                table += self.__heading_sep_to_ascii(
+                    previous_content_row=self.__header,
+                    next_content_row=self.__body[0] if self.__body else None,
+                )
         # add table body
         if self.__body:
             table += self.__body_to_ascii(self.__body)
         # add table footer
         if self.__footer:
+            last_row = self.__body[-1] if self.__body else None
             table += self.__heading_sep_to_ascii(
-                previous_content_row=self.__body[-1] if self.__body else None,
+                previous_content_row=self.__header if join_headings else last_row,
                 next_content_row=self.__footer,
             )
             table += self.__content_row_to_ascii(self.__footer)

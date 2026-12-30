@@ -185,3 +185,69 @@ Check :ref:`Merge` for more info.
     ║ SUM ║ 100 │  200  │ 300 ║
     ╚═════╩═════╧═══════╧═════╝
     """
+
+Use :attr:`~table2ascii.Merge.UP` to continue a cell into the following row:
+
+.. code:: py
+
+    from table2ascii import table2ascii, Merge, PresetStyle
+
+    output = table2ascii(
+        header=["Category", "Product", "Price"],
+        body=[
+            ["Dairy", "Milk", "$2.99"],
+            [Merge.UP, "Cheese", "$4.99"],
+            ["Produce", "Apples", "$1.99"],
+        ],
+        style=PresetStyle.ascii_box,
+    )
+
+    print(output)
+
+    """
+    +----------+---------+-------+
+    | Category | Product | Price |
+    +----------+---------+-------+
+    |  Dairy   |  Milk   | $2.99 |
+    |          +---------+-------+
+    |          | Cheese  | $4.99 |
+    +----------+---------+-------+
+    | Produce  | Apples  | $1.99 |
+    +----------+---------+-------+
+    """
+
+Combine :attr:`~table2ascii.Merge.LEFT` and :attr:`~table2ascii.Merge.UP` to create a rectangular merged cell.
+The row below must continue the entire width of the cell above. Start with
+:attr:`~table2ascii.Merge.UP`, then use either :attr:`~table2ascii.Merge.LEFT` or :attr:`~table2ascii.Merge.UP` for the remaining
+columns. Invalid merges raise :class:`~table2ascii.InvalidMergeError` with zero-based
+row and column indices; the row index includes the header and footer when present.
+Wrapped text can flow across row separators:
+
+.. code:: py
+
+    from table2ascii import table2ascii, Merge, PresetStyle
+
+    output = table2ascii(
+        header=["Name", "Price", "Category", "Stock"],
+        body=[
+            ["Milk", "$2.99", "This rectangle intentionally left blank", Merge.LEFT],
+            [Merge.UP, "$2.50", Merge.UP, Merge.LEFT],
+        ],
+        footer=["Description", "Milk is a nutritious beverage", Merge.LEFT, Merge.LEFT],
+        style=PresetStyle.ascii_box,
+    )
+
+    print(output)
+
+    """
+    +-------------+-------+----------+-------+
+    |    Name     | Price | Category | Stock |
+    +-------------+-------+----------+-------+
+    |    Milk     | $2.99 |  This rectangle  |
+    |             +-------+  intentionally   |
+    |             | $2.50 |    left blank    |
+    +-------------+-------+------------------+
+    | Description |   Milk is a nutritious   |
+    |             |         beverage         |
+    +-------------+--------------------------+
+    """
