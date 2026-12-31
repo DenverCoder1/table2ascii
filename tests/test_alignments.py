@@ -122,6 +122,41 @@ def test_decimal_alignment():
     assert text == expected
 
 
+def test_decimal_alignment_includes_signed_numbers():
+    text = t2a(
+        body=[[-1234.56], [1.2], ["+1.2"], ["-1.20"], [-2]],
+        alignments=Alignment.DECIMAL,
+    )
+    expected = (
+        "╔══════════╗\n"
+        "║ -1234.56 ║\n"
+        "║     1.2  ║\n"
+        "║    +1.2  ║\n"
+        "║    -1.20 ║\n"
+        "║    -2    ║\n"
+        "╚══════════╝"
+    )
+    assert text == expected
+
+
+def test_decimal_alignment_rejects_invalid_signs():
+    text = t2a(
+        body=[["+"], ["-"], ["++1.2"], ["--1.2"], ["1.23"]],
+        alignments=Alignment.LEFT,
+        number_alignments=Alignment.DECIMAL,
+    )
+    expected = (
+        "╔═══════╗\n"
+        "║ +     ║\n"
+        "║ -     ║\n"
+        "║ ++1.2 ║\n"
+        "║ --1.2 ║\n"
+        "║ 1.23  ║\n"
+        "╚═══════╝"
+    )
+    assert text == expected
+
+
 def test_single_decimal_alignment():
     text = t2a(
         header=["1.1.1", "G", "Long Header"],

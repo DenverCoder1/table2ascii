@@ -817,7 +817,9 @@ class TableToAscii:
 
     @staticmethod
     def __is_number(text: str) -> bool:
-        """Returns True if the string is a number, with or without a decimal point"""
+        """Returns True if the string is a signed or unsigned number, with or without a decimal point."""
+        if text.startswith(("+", "-")):
+            text = text[1:]
         return text.replace(".", "", 1).isdecimal()
 
     @staticmethod
@@ -909,7 +911,7 @@ def table2ascii(
         number_alignments: List of alignments for numeric values in each column or a single alignment
             to apply to all columns. This argument can be used to override the alignment of numbers and
             is ignored for non-numeric values. Numeric values include integers, floats, and strings containing only
-            :meth:`decimal <str.isdecimal>` characters and at most one decimal point.
+            :meth:`decimal <str.isdecimal>` characters, optionally prefixed with a sign, and at most one decimal point.
             If not specified or set to :py:obj:`None`, numbers will be aligned based on the ``alignments`` argument.
             Defaults to :py:obj:`None`.
 

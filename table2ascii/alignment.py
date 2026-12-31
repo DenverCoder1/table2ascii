@@ -58,7 +58,7 @@ class Alignment(IntEnum):
         If the :attr:`DECIMAL` alignment type is used in the ``alignments`` argument,
         all non-numeric values will be aligned to the center.
         Numeric values include integers, floats, and strings containing only :meth:`decimal <str.isdecimal>`
-        characters and at most one decimal point.
+        characters, optionally prefixed with a sign, and at most one decimal point.
 
     .. versionchanged:: 1.1.0
 
