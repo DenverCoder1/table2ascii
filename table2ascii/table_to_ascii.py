@@ -4,7 +4,7 @@ import textwrap
 from collections.abc import Iterator, Sequence
 from itertools import islice
 from math import ceil, floor
-from typing import List
+from typing import Self
 
 from wcwidth import width, wrap as wcwidth_wrap
 
@@ -34,7 +34,7 @@ _LEFT_TEES = str.maketrans("┼╋╬╪╫┿", "├┣╠╞╟┝")
 _RIGHT_TEES = str.maketrans("┼╋╬╪╫┿", "┤┫╣╡╢┥")
 
 
-class _Row(List[SupportsStr]):
+class _Row(list[SupportsStr]):
     """Keep vertical joins separate from wrapped content and horizontal joins."""
 
     __slots__ = ("up", "down", "separator")
@@ -48,7 +48,7 @@ class _Row(List[SupportsStr]):
                 up.add(i)
         self.up = up or None
         self.down: set[int] | None = None
-        self.separator: _Row | None = None
+        self.separator: Self | None = None
 
     def is_vertical(self, col: int) -> bool:
         """Return whether this cell extends into the preceding or following row."""

@@ -8,7 +8,7 @@ Make sure your request is meaningful and you have tested the app locally before 
 
 #### Software Requirements
 
-- [Python 3.8+](https://www.python.org/downloads/)
+- [Python 3.11+](https://www.python.org/downloads/)
 
 #### Development Dependencies
 
