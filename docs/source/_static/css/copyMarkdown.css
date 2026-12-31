@@ -1,0 +1,40 @@
+.header-article-items__end:has(.copy-markdown) {
+    display: flex;
+    align-items: center;
+}
+
+.copy-markdown {
+    position: relative;
+}
+
+.copy-markdown-button {
+    min-inline-size: 24px;
+    min-block-size: 24px;
+}
+
+.copy-markdown-success,
+.copy-markdown-button[data-copied] .copy-markdown-icon {
+    display: none;
+}
+
+.copy-markdown-button[data-copied] .copy-markdown-success {
+    display: inline;
+}
+
+.copy-markdown-status {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-end: 0;
+    padding: 0.25rem 0.5rem;
+    color: var(--pst-color-text-base);
+    background: var(--pst-color-background);
+    border: 1px solid var(--pst-color-border);
+    border-radius: 0.25rem;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.copy-markdown-status:not(:empty) {
+    opacity: 1;
+}

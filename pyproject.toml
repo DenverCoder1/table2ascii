@@ -42,23 +42,20 @@ dependencies = [
 [project.optional-dependencies]
 docs = [
     "enum-tools",
-    "sphinx>=4.0.0,<5",
+    "sphinx>=4.0.0,<9",
     "sphinx-autobuild",
     "sphinx-toolbox",
+    "sphinxcontrib-devhelp>=2.0.0",
+    "sphinxcontrib-serializinghtml>=2.0.0",
     "sphinxcontrib_trio",
     "sphinxext-opengraph",
-    "sphinx-book-theme==0.3.3",
-    "sphinxcontrib-applehelp==1.0.4",
-    "sphinxcontrib-devhelp==1.0.2",
-    "sphinxcontrib-htmlhelp==2.0.1",
-    "sphinxcontrib-qthelp==1.0.3",
-    "sphinxcontrib-serializinghtml==1.1.5",
+    "sphinx-book-theme>=0.3.3",
 ]
 dev = [
     "mypy>=0.982,<2",
     "pre-commit>=2.0.0,<5",
     "pyright>=1.0.0,<2",
-    "pytest>=6.0.0,<9",
+    "pytest>=6.0.0,<10",
     "slotscheck>=0.1.0,<1",
     "taskipy>=1.0.0,<2",
     "tox>=3.0.0,<5",

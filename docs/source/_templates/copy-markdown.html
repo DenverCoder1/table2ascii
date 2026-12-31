@@ -1,0 +1,12 @@
+{% if pagename not in ["search", "genindex"] %}
+<div class="copy-markdown pst-js-only">
+  <button type="button" class="btn btn-sm pst-navbar-icon copy-markdown-button"
+          aria-label="Copy page as Markdown" title="Copy page as Markdown"
+          data-bs-placement="bottom" data-bs-toggle="tooltip"
+          command="--copy-markdown" commandfor="main-content">
+    <span class="copy-markdown-icon"><i class="fa-solid fa-copy" aria-hidden="true"></i></span>
+    <span class="copy-markdown-success"><i class="fa-solid fa-check" aria-hidden="true"></i></span>
+  </button>
+  <span class="copy-markdown-status" role="status"></span>
+</div>
+{% endif %}

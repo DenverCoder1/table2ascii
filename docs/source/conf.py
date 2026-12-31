@@ -59,6 +59,7 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 html_title = "table2ascii"
 
 html_theme_options = {
+    "article_header_end": ["copy-markdown.html", "article-header-buttons.html"],
     "repository_url": "https://github.com/DenverCoder1/table2ascii",
     "path_to_docs": "docs",
     "use_repository_button": True,
@@ -75,19 +76,30 @@ html_theme = "sphinx_book_theme"
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ["_static"]
+templates_path = ["_templates"]
 
 # -- Options for EPUB output
 epub_show_urls = "footnote"
 
 
-def uncached(directory, files):
-    """Append last modified date to filenames in order to prevent caching old versions"""
-    return [
-        f'{directory}/{filename}?v={os.path.getmtime(os.path.join("_static", directory, filename))}'
-        for filename in files
-    ]
+html_css_files = ["css/custom.css", "css/copyMarkdown.css"]
 
-
-html_css_files = uncached("css", ["custom.css"])
-
-html_js_files = uncached("js", ["darkreader.min.js", "toggleDarkMode.js"])
+html_js_files = [
+    (
+        "https://cdn.jsdelivr.net/npm/turndown@7.2.0/dist/turndown.js",
+        {
+            "defer": "defer",
+            "crossorigin": "anonymous",
+            "integrity": "sha384-OGauEFaI5hnS8jXK4qdSGShAUAObMBKoLXgcL1ORhRh7ulx5jPZH35qVpacIEA4Z",
+        },
+    ),
+    (
+        "https://cdn.jsdelivr.net/npm/turndown-plugin-gfm@1.0.2/dist/turndown-plugin-gfm.js",
+        {
+            "defer": "defer",
+            "crossorigin": "anonymous",
+            "integrity": "sha384-2TroN1N6OfLQ+K4qttptnIfMREzUlMa3hW/nZqDZXv7Sm9BkESfGEupDEqCbzyRl",
+        },
+    ),
+    ("js/copyMarkdown.js", {"defer": "defer"}),
+]
