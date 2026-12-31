@@ -141,7 +141,17 @@ def test_decimal_alignment_includes_signed_numbers():
 
 def test_decimal_alignment_rejects_invalid_signs():
     text = t2a(
-        body=[["+"], ["-"], ["++1.2"], ["--1.2"], ["1.23"]],
+        body=[
+            ["+"],
+            ["-"],
+            ["++1.2"],
+            ["--1.2"],
+            ["-+1.2"],
+            ["1-2"],
+            ["1..2"],
+            ["."],
+            ["1.23"],
+        ],
         alignments=Alignment.LEFT,
         number_alignments=Alignment.DECIMAL,
     )
@@ -151,8 +161,44 @@ def test_decimal_alignment_rejects_invalid_signs():
         "║ -     ║\n"
         "║ ++1.2 ║\n"
         "║ --1.2 ║\n"
+        "║ -+1.2 ║\n"
+        "║ 1-2   ║\n"
+        "║ 1..2  ║\n"
+        "║ .     ║\n"
         "║ 1.23  ║\n"
         "╚═══════╝"
+    )
+    assert text == expected
+
+
+def test_number_decimal_alignment_with_signs_and_boundary_points():
+    text = t2a(
+        body=[
+            [-12.5],
+            [-3],
+            [3],
+            ["+3.0"],
+            ["-0.0"],
+            ["-0.25"],
+            ["-.5"],
+            ["5."],
+            ["text"],
+        ],
+        alignments=Alignment.LEFT,
+        number_alignments=Alignment.DECIMAL,
+    )
+    expected = (
+        "╔════════╗\n"
+        "║ -12.5  ║\n"
+        "║  -3    ║\n"
+        "║   3    ║\n"
+        "║  +3.0  ║\n"
+        "║  -0.0  ║\n"
+        "║  -0.25 ║\n"
+        "║   -.5  ║\n"
+        "║   5.   ║\n"
+        "║ text   ║\n"
+        "╚════════╝"
     )
     assert text == expected
 
